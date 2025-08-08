@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>App de Checklist de Visitas - Engenharia Agronômica</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.7.1/dist/chart.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        html { scroll-behavior: smooth; }
+        body { font-family: 'Inter', sans-serif; }
+        .modal {
+            display: none; position: fixed; z-index: 50;
+            left: 0; top: 0; width: 100%; height: 100%;
+            overflow: auto; background-color: rgba(0,0,0,0.5);
+            justify-content: center; align-items: center;
+        }
+        .modal-content {
+            background-color: #fefefe; margin: auto; padding: 20px;
+            border: 1px solid #888; width: 90%; max-width: 800px;
+            border-radius: 0.5rem; max-height: 90vh; overflow-y: auto;
+        }
+        .status-btn { transition: all 0.2s ease-in-out; }
+        .status-btn:hover { transform: scale(1.1); }
+        .animate-pulse-fast { animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        @keyframes pulse { 50% { opacity: .5; } }
+        
+        @media print {
+            .no-print { display: none !important; }
+            #print-area { display: block !important; }
+            body > *:not(#print-area) { display: none; }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div id="app" class="container mx-auto p-4 md:p-8 no-print">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-blue-800">Relatório de Visita Técnica Agronômica</h1>
+            <p class="text-lg text-gray-600 mt-2">Uma ferramenta interativa para engenharia agronômica e manejo agrícola</p>
+            <div id="local-mode-indicator" class="hidden mt-2 text-sm text-yellow-700 bg-yellow-100 p-2 rounded-md">
+                Atenção: Rodando em modo local. Os dados serão salvos apenas no seu navegador.
+            </div>
+        </header>
+
+        <!-- Seção de Visitas -->
+        <div id="visits-section" class="bg-white p-6 rounded-lg shadow-lg mb-8">
+            <h2 class="text-2xl font-bold mb-4 border-b pb-2">Gerenciar Visitas</h2>
+            <div class="flex flex-col md:flex-row gap-4">
+                <input type="text" id="visit-name" placeholder="Nome do Projeto/Unidade" class="flex-grow p-2 border rounded-md focus:ring-2 focus:ring-blue-500">
+                <input type="date" id="visit-date" class="p-2 border rounded-md focus:ring-2 focus:ring-blue-500">
+                <button id="add-visit-btn" class="bg-blue-600 text-white font-semibold py-2 px-4 rounded-md hover:bg-blue-700 transition-colors">Nova Visita</button>
+            </div>
+            <div class="mt-4">
+                <label for="visits-dropdown" class="block text-sm font-medium text-gray-700">Selecione uma Visita para ver os detalhes:</label>
+                <select id="visits-dropdown" class="mt-1 block w-full p-2 border border-gray-300 bg-white rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"></select>
+            </div>
+        </div>
+
+        <!-- Conteúdo Principal -->
+        <main id="main-content" class="hidden">
+            <!-- Seção de Dashboard -->
+            <section id="dashboard" class="mb-8">
+                <h2 class="text-2xl font-bold mb-4">Dashboard da Visita</h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-white">
+                    <div class="bg-gray-500 p-4 rounded-lg shadow-md"><h3 class="font-bold text-lg">Total de Itens</h3><p id="total-items" class="text-3xl">0</p></div>
+                    <div class="bg-green-600 p-4 rounded-lg shadow-md"><h3 class="font-bold text-lg">Conforme (C)</h3><p id="conforme-items" class="text-3xl">0</p></div>
+                    <div class="bg-red-600 p-4 rounded-lg shadow-md"><h3 class="font-bold text-lg">Não Conforme (NC)</h3><p id="nao-conforme-items" class="text-3xl">0</p></div>
+                    <div class="bg-orange-500 p-4 rounded-lg shadow-md"><h3 class="font-bold text-lg">Parcialmente Atendido (PA)</h3><p id="parcialmente-atendido-items" class="text-3xl">0</p></div>
+                </div>
+                <div class="mt-6 bg-white p-6 rounded-lg shadow-lg relative">
+                    <div class="flex justify-between items-center mb-4">
+                         <h3 class="text-xl font-bold">Progresso Gráfico</h3>
+                         <div>
+                            <label for="chart-type-toggle" class="mr-2 font-medium">Visualizar como:</label>
+                            <select id="chart-type-toggle" class="p-2 border rounded-md">
+                                <option value="bar">Gráfico de Barras</option>
+                                <option value="pie">Gráfico de Pizza</option>
+                            </select>
+                         </div>
+                    </div>
+                    <div id="bar-chart-container" class="relative" style="height: 50vh;">
+                        <canvas id="progressChart"></canvas>
+                    </div>
+                    <div id="pie-chart-container" class="hidden relative" style="height: 50vh;">
+                         <canvas id="summaryPieChart"></canvas>
+                    </div>
+                </div>
+            </section>
+            
+            <!-- Seção do Checklist -->
+            <section id="checklist">
+                <div class="bg-white p-6 rounded-lg shadow-lg">
+                     <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-2xl font-bold">Checklist de Itens da Visita</h2>
+                        <button id="generate-report-btn" class="bg-gray-700 text-white font-semibold py-2 px-4 rounded-md hover:bg-gray-800 transition-colors">Gerar Relatório</button>
+                    </div>
+                    <div id="checklist-container" class="space-y-4"></div>
+                    
+                    <div class="mt-6">
+                        <h3 class="text-xl font-semibold mb-3 text-blue-700">Observações Gerais</h3>
+                        <textarea id="general-observations" rows="5" class="w-full p-2 border rounded-md focus:ring-2 focus:ring-blue-500" placeholder="Digite aqui observações gerais sobre a visita..."></textarea>
+                        <button id="save-general-obs-btn" class="mt-2 bg-blue-600 text-white font-semibold py-2 px-4 rounded-md hover:bg-blue-700 transition-colors">Salvar Observações</button>
+                    </div>
+
+                </div>
+            </section>
+        </main>
+
+        <div id="loading-indicator" class="text-center p-8 hidden">
+             <div class="animate-pulse-fast text-blue-600 text-lg font-semibold">Carregando dados...</div>
+        </div>
+    </div>
+    
+    <!-- ÁREA DE IMPRESSÃO (escondida na tela) -->
+    <div id="print-area" class="hidden"></div>
+
+
+    <!-- Modal para Observações e Imagens (não impresso) -->
+    <div id="obs-modal" class="modal no-print">
+        <div class="modal-content max-w-lg">
+            <div class="flex justify-between items-center mb-4"><h3 class="text-xl font-bold">Adicionar Detalhes</h3><button id="close-modal-btn" class="text-2xl font-bold">&times;</button></div>
+            <input type="hidden" id="modal-item-id">
+            <div>
+                <label for="observacoes" class="block text-sm font-medium text-gray-700">Observações:</label>
+                <textarea id="observacoes" rows="4" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500"></textarea>
+            </div>
+            <div class="mt-4">
+                <label for="foto" class="block text-sm font-medium text-gray-700">Anexar Foto:</label>
+                <input type="file" id="foto" accept="image/*" class="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"/>
+                <div id="image-preview" class="mt-2"></div>
+            </div>
+            <div class="mt-6 text-right"><button id="save-obs-btn" class="bg-blue-600 text-white font-semibold py-2 px-4 rounded-md hover:bg-blue-700">Salvar</button></div>
+        </div>
+    </div>
+
+    <!-- Modal para visualização do Relatório (não impresso) -->
+    <div id="report-modal" class="modal no-print">
+        <div class="modal-content">
+            <div class="flex justify-between items-center mb-4"><h3 class="text-xl font-bold">Pré-visualização do Relatório</h3><button id="close-report-modal-btn" class="text-2xl font-bold">&times;</button></div>
+            <div id="report-content-preview" class="prose max-w-none">
+                <!-- Conteúdo do relatório gerado aqui -->
+            </div>
+            <div class="mt-6 text-right"><button id="print-report-btn" class="bg-green-600 text-white font-semibold py-2 px-4 rounded-md hover:bg-green-700">Imprimir</button></div>
+        </div>
+    </div>
+
+    <script type="module">
+        // Importações do Firebase
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, collection, getDocs, onSnapshot, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-storage.js";
+
+        // --- Configuração ---
+        Chart.register(ChartDataLabels);
+        const isFirebaseEnabled = typeof __firebase_config !== 'undefined' && __firebase_config !== '{}';
+        const firebaseConfig = isFirebaseEnabled ? JSON.parse(__firebase_config) : {};
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'checklist-app-default';
+        let db, storage, app, auth;
+
+        // --- Funções Auxiliares de Caminhos (Apenas para modo Firebase) ---
+        const getVisitsCollectionRef = () => collection(db, "artifacts", appId, "public", "data", "visits");
+        const getVisitDocRef = (visitId) => doc(db, "artifacts", appId, "public", "data", "visits", visitId);
+        const getVisitStorageRef = (visitId, fileName) => ref(storage, `artifacts/${appId}/public/data/visits/${visitId}/${fileName}`);
+
+        // --- Estrutura de Dados do Checklist (ATUALIZADA) ---
+        const checklistData = {
+    "Condições Gerais da Lavoura": [
+        "Estado geral do cultivo (visual, vigor, coloração)?",
+        "Presença de falhas no estande de plantas?",
+        "Cobertura do solo adequada?",
+        "Sinais de estresse hídrico ou térmico?"
+    ],
+    "Sanidade Vegetal": [
+        "Presença de pragas visíveis?",
+        "Sinais de doenças fúngicas, bacterianas ou virais?",
+        "Controle fitossanitário sendo realizado corretamente?",
+        "Nível de infestação dentro dos limites aceitáveis?"
+    ],
+    "Manejo do Solo e Irrigação": [
+        "Irrigação adequada e funcionando corretamente?",
+        "Solo com boa estrutura e drenagem?",
+        "Presença de erosão ou compactação?",
+        "Cobertura morta ou palhada presente?"
+    ],
+    "Nutrição e Adubação": [
+        "Plantas com sintomas de deficiência nutricional?",
+        "Adubação de base e cobertura realizada conforme cronograma?",
+        "Registro das aplicações disponível?"
+    ],
+    "Operações Agrícolas": [
+        "Tratos culturais (capina, poda, desbrota) realizados?",
+        "Aplicações de defensivos feitas corretamente?",
+        "Boas práticas agrícolas (BPA) sendo seguidas?"
+    ],
+    "Equipamentos e Infraestrutura": [
+        "Máquinas e implementos em bom estado?",
+        "Sistema de irrigação com vazamentos ou entupimentos?",
+        "Armazenamento de insumos adequado?",
+        "EPIs disponíveis e em uso pelos trabalhadores?"
+    ]
+};
+
+        // --- Estado Global da Aplicação ---
+        const state = {
+            currentVisitId: null,
+            visits: {},
+            checklistStatus: {},
+            generalObservations: "",
+            barChart: null,
+            pieChart: null,
+            unsubscribe: null,
+        };
+        
+        // --- Referências de Elementos do DOM ---
+        const visitsDropdown = document.getElementById('visits-dropdown');
+        const checklistContainer = document.getElementById('checklist-container');
+        const loadingIndicator = document.getElementById('loading-indicator');
+
+        // --- Funções Principais ---
+
+        function renderChecklist(statusData = {}, generalObs = "") {
+            checklistContainer.innerHTML = '';
+            state.checklistStatus = statusData;
+            state.generalObservations = generalObs;
+            document.getElementById('general-observations').value = generalObs;
+
+            Object.entries(checklistData).forEach(([category, items]) => {
+                const categoryId = category.replace(/[\s/]+/g, '-').toLowerCase();
+                const categoryDiv = document.createElement('div');
+                categoryDiv.className = 'p-4 border rounded-lg bg-gray-50';
+                categoryDiv.innerHTML = `<h3 class="text-xl font-semibold mb-3 text-blue-700">${category}</h3>`;
+                
+                const itemsDiv = document.createElement('div');
+                itemsDiv.className = 'space-y-3';
+                categoryDiv.appendChild(itemsDiv);
+
+                items.forEach((item, index) => {
+                    const itemId = `${categoryId}-${index}`;
+                    const itemStatus = state.checklistStatus[itemId] || { status: 'Pendente' };
+
+                    const itemElement = document.createElement('div');
+                    itemElement.className = 'flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-md border bg-white';
+                    itemElement.innerHTML = `
+                        <p class="flex-grow mr-4 mb-2 sm:mb-0">${item}</p>
+                        <div class="flex items-center gap-2 flex-shrink-0">
+                            <button data-item-id="${itemId}" data-status="C" class="status-btn p-2 rounded-full ${itemStatus.status === 'C' ? 'bg-green-500' : 'bg-gray-300'} text-white w-10 h-10 font-bold">C</button>
+                            <button data-item-id="${itemId}" data-status="NC" class="status-btn p-2 rounded-full ${itemStatus.status === 'NC' ? 'bg-red-500' : 'bg-gray-300'} text-white w-10 h-10 font-bold">NC</button>
+                            <button data-item-id="${itemId}" data-status="PA" class="status-btn p-2 rounded-full ${itemStatus.status === 'PA' ? 'bg-orange-500' : 'bg-gray-300'} text-white w-10 h-10 font-bold">PA</button>
+                            <button data-item-id="${itemId}" class="obs-btn p-2 rounded-full bg-blue-500 text-white w-10 h-10">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8h2a2 2 0 012 2v6a2 2 0 01-2 2h-2v4l-4-4H9a2 2 0 01-2-2V7a2 2 0 012-2h2m4 0V5a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2h2"></path></svg>
+                            </button>
+                        </div>
+                    `;
+                    itemsDiv.appendChild(itemElement);
+                });
+                checklistContainer.appendChild(categoryDiv);
+            });
+            updateDashboard();
+        }
+        
+        async function handleStatusClick(e) {
+            const button = e.target.closest('.status-btn');
+            if (!button || !state.currentVisitId) return;
+
+            const itemId = button.dataset.itemId;
+            const newStatus = button.dataset.status;
+            const currentStatus = state.checklistStatus[itemId]?.status;
+            
+            state.checklistStatus[itemId] = { ...state.checklistStatus[itemId], status: currentStatus === newStatus ? 'Pendente' : newStatus };
+            await saveData();
+        }
+
+        function handleObsClick(e) {
+            const button = e.target.closest('.obs-btn');
+            if (!button || !state.currentVisitId) return;
+            
+            const itemId = button.dataset.itemId;
+            const itemData = state.checklistStatus[itemId] || {};
+            
+            document.getElementById('modal-item-id').value = itemId;
+            document.getElementById('observacoes').value = itemData.obs || '';
+            document.getElementById('foto').value = '';
+            
+            const preview = document.getElementById('image-preview');
+            preview.innerHTML = itemData.imageUrl ? `<img src="${itemData.imageUrl}" class="max-h-40 rounded-md mt-2" alt="Pré-visualização">` : '';
+            
+            document.getElementById('obs-modal').style.display = 'flex';
+        }
+        
+        async function saveObservation() {
+            if (!state.currentVisitId) return;
+            const saveBtn = document.getElementById('save-obs-btn');
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Salvando...';
+
+            const itemId = document.getElementById('modal-item-id').value;
+            const obsText = document.getElementById('observacoes').value;
+            const fileInput = document.getElementById('foto');
+            const file = fileInput.files[0];
+
+            let imageUrl = state.checklistStatus[itemId]?.imageUrl || null;
+
+            if (file) {
+                if (isFirebaseEnabled) {
+                    try {
+                        const storageRef = getVisitStorageRef(state.currentVisitId, `${itemId}-${Date.now()}-${file.name}`);
+                        const snapshot = await uploadBytes(storageRef, file);
+                        imageUrl = await getDownloadURL(snapshot.ref);
+                    } catch (error) {
+                        console.error("Erro no upload da imagem:", error);
+                        alert("Falha no upload da imagem.");
+                        saveBtn.disabled = false;
+                        saveBtn.textContent = 'Salvar';
+                        return;
+                    }
+                } else { // Modo Local
+                    imageUrl = await new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = e => resolve(e.target.result);
+                        reader.onerror = e => reject(e);
+                        reader.readAsDataURL(file);
+                    }).catch(err => {
+                        console.error("Erro ao ler arquivo localmente:", err);
+                        alert("Não foi possível carregar a imagem.");
+                        return null;
+                    });
+                     if (!imageUrl) {
+                        saveBtn.disabled = false;
+                        saveBtn.textContent = 'Salvar';
+                        return;
+                    }
+                }
+            }
+
+            state.checklistStatus[itemId] = { ...state.checklistStatus[itemId], status: state.checklistStatus[itemId]?.status || 'Pendente', obs: obsText, imageUrl: imageUrl };
+            await saveData();
+            
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Salvar';
+            document.getElementById('obs-modal').style.display = 'none';
+        }
+        
+        function updateDashboard() {
+            const statuses = Object.values(state.checklistStatus).map(item => item.status);
+            const total = Object.values(checklistData).flat().length;
+            const conformeCount = statuses.filter(s => s === 'C').length;
+            const naoConformeCount = statuses.filter(s => s === 'NC').length;
+            const paCount = statuses.filter(s => s === 'PA').length;
+
+            document.getElementById('total-items').textContent = total;
+            document.getElementById('conforme-items').textContent = conformeCount;
+            document.getElementById('nao-conforme-items').textContent = naoConformeCount;
+            document.getElementById('parcialmente-atendido-items').textContent = paCount;
+            
+            updateBarChart();
+            updatePieChart(conformeCount, naoConformeCount, paCount, total);
+        }
+
+        function updateBarChart() {
+            const ctx = document.getElementById('progressChart').getContext('2d');
+            const labels = Object.keys(checklistData);
+            const data = {
+                labels: labels,
+                datasets: [
+                    { label: 'Conforme', data: [], backgroundColor: 'rgba(34, 197, 94, 0.7)'},
+                    { label: 'Não Conforme', data: [], backgroundColor: 'rgba(239, 68, 68, 0.7)'},
+                    { label: 'Parcialmente Atendido', data: [], backgroundColor: 'rgba(249, 115, 22, 0.7)'}
+                ]
+            };
+            
+            labels.forEach(category => {
+                const categoryId = category.replace(/[\s/]+/g, '-').toLowerCase();
+                const items = checklistData[category];
+                const total = items.length;
+                if (total === 0) {
+                    data.datasets[0].data.push(0);
+                    data.datasets[1].data.push(0);
+                    data.datasets[2].data.push(0);
+                    return;
+                }
+                const c = items.filter((_, i) => state.checklistStatus[`${categoryId}-${i}`]?.status === 'C').length;
+                const nc = items.filter((_, i) => state.checklistStatus[`${categoryId}-${i}`]?.status === 'NC').length;
+                const pa = items.filter((_, i) => state.checklistStatus[`${categoryId}-${i}`]?.status === 'PA').length;
+                data.datasets[0].data.push((c / total) * 100);
+                data.datasets[1].data.push((nc / total) * 100);
+                data.datasets[2].data.push((pa / total) * 100);
+            });
+            
+            const options = {
+                indexAxis: 'x', scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, max: 100, ticks: { callback: value => value + "%" } } },
+                responsive: true, maintainAspectRatio: false,
+                plugins: {
+                    tooltip: { callbacks: { label: context => `${context.dataset.label}: ${context.raw.toFixed(1)}%` } },
+                    datalabels: {
+                        formatter: (value, context) => value > 10 ? `${value.toFixed(0)}%` : '',
+                        color: '#fff',
+                        font: { weight: 'bold' }
+                    }
+                }
+            };
+
+            if (state.barChart) {
+                state.barChart.data = data;
+                state.barChart.options = options;
+                state.barChart.update();
+            } else {
+                state.barChart = new Chart(ctx, { type: 'bar', data, options });
+            }
+        }
+        
+        function updatePieChart(c, nc, pa, total) {
+            const ctx = document.getElementById('summaryPieChart').getContext('2d');
+            const data = {
+                labels: ['Conforme', 'Não Conforme', 'Parcialmente Atendido', 'Pendente'],
+                datasets: [{
+                    data: [c, nc, pa, total - (c + nc + pa)],
+                    backgroundColor: ['rgba(34, 197, 94, 0.7)', 'rgba(239, 68, 68, 0.7)', 'rgba(249, 115, 22, 0.7)', 'rgba(156, 163, 175, 0.7)'],
+                }]
+            };
+
+            const options = {
+                responsive: true, maintainAspectRatio: false,
+                plugins: {
+                    title: { display: true, text: 'Resumo Geral da Visita', font: { size: 18}},
+                    datalabels: {
+                        formatter: (value, context) => {
+                            if (value === 0) return '';
+                            const percentage = (value / total * 100).toFixed(1);
+                            return `${context.chart.data.labels[context.dataIndex]}\n${percentage}%`;
+                        },
+                        color: '#fff',
+                        textAlign: 'center',
+                        font: { weight: 'bold', size: 14 }
+                    }
+                }
+            };
+            if(state.pieChart) {
+                state.pieChart.data = data;
+                state.pieChart.options = options;
+                state.pieChart.update();
+            } else {
+                state.pieChart = new Chart(ctx, { type: 'pie', data, options });
+            }
+        }
+
+        function populateVisitsDropdown() {
+            visitsDropdown.innerHTML = '<option value="">-- Selecione --</option>';
+            const sortedVisits = Object.entries(state.visits).sort(([, a], [, b]) => new Date(b.createdAt) - new Date(a.createdAt));
+            sortedVisits.forEach(([id, visit]) => {
+                const option = document.createElement('option');
+                option.value = id;
+                option.textContent = `${visit.name} - ${new Date(visit.date).toLocaleDateString('pt-BR', {timeZone: 'UTC'})}`;
+                visitsDropdown.appendChild(option);
+            });
+        }
+        
+        async function handleAddVisit() {
+            const visitNameInput = document.getElementById('visit-name');
+            const visitDateInput = document.getElementById('visit-date');
+            const addBtn = document.getElementById('add-visit-btn');
+            
+            const visitName = visitNameInput.value.trim();
+            const visitDate = visitDateInput.value;
+            if (!visitName || !visitDate) return alert("Por favor, preencha o nome e a data da visita.");
+            
+            addBtn.disabled = true;
+            addBtn.textContent = 'Criando...';
+            
+            const visitId = "visit_" + Date.now();
+            const metadata = { name: visitName, date: visitDate, createdAt: new Date().toISOString() };
+            
+            state.visits[visitId] = metadata;
+            state.checklistStatus = {};
+
+            if (isFirebaseEnabled) {
+                try {
+                    await setDoc(getVisitDocRef(visitId), { metadata, data: {}, generalObservations: "" });
+                } catch(error) {
+                    console.error("Erro ao adicionar visita no Firebase:", error);
+                    alert("Falha ao criar nova visita online.");
+                    delete state.visits[visitId];
+                    addBtn.disabled = false;
+                    addBtn.textContent = 'Nova Visita';
+                    return;
+                }
+            } else {
+                localStorage.setItem('visits_metadata', JSON.stringify(state.visits));
+                localStorage.setItem(`visit_data_${visitId}`, JSON.stringify({ data: {}, generalObservations: ""}));
+            }
+            
+            populateVisitsDropdown();
+            visitsDropdown.value = visitId;
+            handleVisitSelection();
+            
+            visitNameInput.value = '';
+            visitDateInput.value = '';
+            addBtn.disabled = false;
+            addBtn.textContent = 'Nova Visita';
+        }
+        
+        function handleVisitSelection() {
+            const visitId = visitsDropdown.value;
+            state.currentVisitId = visitId;
+            const mainContent = document.getElementById('main-content');
+            
+            if (isFirebaseEnabled && state.unsubscribe) state.unsubscribe();
+
+            if(visitId) {
+                mainContent.classList.remove('hidden');
+                loadingIndicator.classList.remove('hidden');
+                checklistContainer.innerHTML = '';
+
+                if (isFirebaseEnabled) {
+                    listenToVisitChanges(visitId);
+                } else {
+                    const savedData = JSON.parse(localStorage.getItem(`visit_data_${visitId}`) || '{}');
+                    renderChecklist(savedData.data || {}, savedData.generalObservations || "");
+                }
+                loadingIndicator.classList.add('hidden');
+            } else {
+                mainContent.classList.add('hidden');
+            }
+        }
+        
+        async function saveData() {
+            if (!state.currentVisitId) return;
+            const dataToSave = { data: state.checklistStatus, generalObservations: state.generalObservations };
+            if (isFirebaseEnabled) {
+                await setDoc(getVisitDocRef(state.currentVisitId), dataToSave, { merge: true });
+            } else {
+                localStorage.setItem(`visit_data_${state.currentVisitId}`, JSON.stringify(dataToSave));
+                renderChecklist(state.checklistStatus, state.generalObservations);
+            }
+        }
+        
+        async function saveGeneralObservations() {
+            if (!state.currentVisitId) return;
+            state.generalObservations = document.getElementById('general-observations').value;
+            await saveData();
+            alert('Observações gerais salvas com sucesso!');
+        }
+
+
+        async function loadData() {
+            if (isFirebaseEnabled) {
+                try {
+                    const querySnapshot = await getDocs(getVisitsCollectionRef());
+                    querySnapshot.forEach(doc => { if (doc.data().metadata) state.visits[doc.id] = doc.data().metadata; });
+                } catch (e) { console.error("Falha ao carregar visitas do Firebase:", e) }
+            } else {
+                state.visits = JSON.parse(localStorage.getItem('visits_metadata') || '{}');
+            }
+            populateVisitsDropdown();
+        }
+
+        function listenToVisitChanges(visitId) {
+            const docRef = getVisitDocRef(visitId);
+            state.unsubscribe = onSnapshot(docRef, (docSnap) => {
+                if(docSnap.exists()){
+                    const savedData = docSnap.data();
+                    renderChecklist(savedData.data || {}, savedData.generalObservations || "");
+                } else {
+                    document.getElementById('main-content').classList.add('hidden');
+                }
+            }, (error) => console.error("Erro ao escutar documento:", error));
+        }
+
+        function generateReportForPreview() {
+            if(!state.currentVisitId) return alert('Selecione uma visita para gerar o relatório.');
+            
+            const visitInfo = state.visits[state.currentVisitId];
+            const reportContentModal = document.getElementById('report-content-preview');
+            const printArea = document.getElementById('print-area');
+            
+            let html = `
+                <div style="padding: 10px; font-family: 'Inter', sans-serif;">
+                    <div style="page-break-inside: avoid;">
+                        <h1 style="font-size: 1.5rem; font-weight: bold; margin-bottom: 2px;">Relatório de Visita Técnica Agronômica</h1>
+                        <p style="word-break: break-all;"><strong>Projeto:</strong> ${visitInfo.name}</p>
+                        <p><strong>Data:</strong> ${new Date(visitInfo.date).toLocaleDateString('pt-BR', {timeZone: 'UTC'})}</p>
+                    </div>
+                    <hr style="margin: 0.5rem 0;">
+                    <div style="page-break-after: always;">
+                        <h2 style="font-size: 1.25rem; font-weight: bold; margin-top: 1rem; margin-bottom: 1rem; text-align: center;">Dashboard de Progresso</h2>
+                        <div style="width: 100%; max-width: 900px; margin: 1rem auto;">
+                             <img src="${state.barChart.toBase64Image()}" alt="Gráfico de Progresso por Categoria" style="width: 100%; height: auto;">
+                        </div>
+                        <div style="width: 100%; max-width: 500px; margin: 1rem auto;">
+                             <img src="${state.pieChart.toBase64Image()}" alt="Gráfico de Resumo Geral" style="width: 100%; height: auto;">
+                        </div>
+                    </div>
+            `;
+            
+            const statuses = { 'C': 'Conforme', 'NC': 'Não Conforme', 'PA': 'Parcialmente Atendido', 'Pendente': 'Pendente' };
+
+            Object.entries(checklistData).forEach(([category, items]) => {
+                html += `<h2 style="font-size: 1.1rem; font-weight: 600; margin-top: 1rem; margin-bottom: 0.5rem; page-break-before: auto;">${category}</h2>`;
+                html += '<table style="width: 100%; border-collapse: collapse; border: 1px solid #ccc; font-size: 12px;">';
+                html += `<thead style="background-color: #f2f2f2;"><tr><th style="border: 1px solid #ccc; padding: 6px; text-align: left; width: 40%;">Item</th><th style="border: 1px solid #ccc; padding: 6px; text-align: left;">Status</th><th style="border: 1px solid #ccc; padding: 6px; text-align: left;">Observações</th><th style="border: 1px solid #ccc; padding: 6px; text-align: left;">Foto</th></tr></thead>`;
+                html += '<tbody>';
+                items.forEach((item, index) => {
+                    const categoryId = category.replace(/[\s/]+/g, '-').toLowerCase();
+                    const itemId = `${categoryId}-${index}`;
+                    const itemData = state.checklistStatus[itemId] || { status: 'Pendente' };
+                    const statusColor = itemData.status === 'C' ? 'green' : itemData.status === 'NC' ? 'red' : itemData.status === 'PA' ? 'orange' : 'gray';
+
+                    html += `<tr style="page-break-inside: avoid;">
+                        <td style="border: 1px solid #ccc; padding: 6px;">${item}</td>
+                        <td style="border: 1px solid #ccc; padding: 6px; font-weight: bold; color: ${statusColor};">${statuses[itemData.status]}</td>
+                        <td style="border: 1px solid #ccc; padding: 6px; word-break: break-word;">${itemData.obs || ''}</td>
+                        <td style="border: 1px solid #ccc; padding: 6px;">${itemData.imageUrl ? `<img src="${itemData.imageUrl}" style="max-width: 80px; max-height: 80px; object-fit: cover;" alt="Foto do item">` : ''}</td>
+                    </tr>`;
+                });
+                html += '</tbody></table>';
+            });
+            if (state.generalObservations) {
+                 html += `<h2 style="font-size: 1.1rem; font-weight: 600; margin-top: 1rem; margin-bottom: 0.5rem; page-break-before: auto;">Observações Gerais</h2>`;
+                 html += `<div style="border: 1px solid #ccc; padding: 8px; background: #f9f9f9; page-break-inside: avoid; word-break: break-word;">${state.generalObservations.replace(/\n/g, '<br>')}</div>`;
+            }
+            html += '</div>';
+            
+            reportContentModal.innerHTML = html;
+            printArea.innerHTML = html; // Popula a área de impressão ao mesmo tempo
+            document.getElementById('report-modal').style.display = 'flex';
+        }
+        
+        function printReport() { window.print(); }
+
+        function handleChartToggle() {
+            const selectedType = this.value;
+            const barContainer = document.getElementById('bar-chart-container');
+            const pieContainer = document.getElementById('pie-chart-container');
+            if (selectedType === 'bar') {
+                barContainer.classList.remove('hidden');
+                pieContainer.classList.add('hidden');
+            } else {
+                barContainer.classList.add('hidden');
+                pieContainer.classList.remove('hidden');
+            }
+        }
+
+        // --- Inicialização da Aplicação ---
+        document.addEventListener('DOMContentLoaded', async () => {
+            if (isFirebaseEnabled) {
+                try {
+                    app = initializeApp(firebaseConfig);
+                    db = getFirestore(app);
+                    storage = getStorage(app);
+                    auth = getAuth(app);
+                    
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    console.log("Firebase conectado e autenticado.");
+                } catch(e) { console.error("Erro no Firebase:", e); }
+            } else {
+                 document.getElementById('local-mode-indicator').classList.remove('hidden');
+            }
+            
+            await loadData();
+            
+            const checklistContainer = document.getElementById('checklist-container');
+            if(checklistContainer) {
+                 checklistContainer.addEventListener('click', e => { 
+                    if (e.target.closest('.status-btn')) handleStatusClick(e);
+                    if (e.target.closest('.obs-btn')) handleObsClick(e);
+                });
+            }
+
+            document.getElementById('add-visit-btn').addEventListener('click', handleAddVisit);
+            document.getElementById('visits-dropdown').addEventListener('change', handleVisitSelection);
+            document.getElementById('close-modal-btn').addEventListener('click', () => document.getElementById('obs-modal').style.display = 'none');
+            document.getElementById('save-obs-btn').addEventListener('click', saveObservation);
+            document.getElementById('save-general-obs-btn').addEventListener('click', saveGeneralObservations);
+            document.getElementById('generate-report-btn').addEventListener('click', generateReportForPreview);
+            
+            const reportModal = document.getElementById('report-modal');
+            if(reportModal) {
+                document.getElementById('close-report-modal-btn').addEventListener('click', () => reportModal.style.display = 'none');
+                document.getElementById('print-report-btn').addEventListener('click', printReport);
+            }
+
+            const chartToggle = document.getElementById('chart-type-toggle');
+            if (chartToggle) {
+                chartToggle.addEventListener('change', handleChartToggle);
+            }
+        });
+    </script>
+</body>
+</html>
